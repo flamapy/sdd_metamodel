@@ -164,3 +164,29 @@ def test_group_cardinality():
     assert SDDConfigurationsNumber().execute(model).get_result() == 12
     assert set(SDDCoreFeatures().execute(model).get_result()) == _core_features(fm) == {'Root'}
     assert set(SDDDeadFeatures().execute(model).get_result()) == _dead_features(fm) == set()
+
+
+def test_count_above_two_to_the_64():
+    """PySDD's own count is a C uint64 that wraps around above 2^64 (flamapy/sdd_metamodel#1)."""
+    optional = '\n'.join(f'            F{i}' for i in range(70))
+    uvl = f"""features
+    Root {{abstract}}
+        alternative
+            X
+            Y
+            Z
+        optional
+{optional}
+constraints
+    F0 => F1
+"""
+    fm = _fm(uvl)
+    expected = 3 * 3 * 2 ** 68  # one of X/Y/Z; 3 of the 4 (F0, F1) pairs; F2..F69 free
+    assert SDDConfigurationsNumber().execute(FmToSDD(fm).transform()).get_result() == expected
+
+
+def test_count_agrees_with_pysdd_below_two_to_the_64():
+    for uvl in (_UVL, _TSEYTIN_UVL, _GROUP_UVL):
+        model = FmToSDD(_fm(uvl)).transform()
+        expected = int(model.manager.global_model_count(model.root))
+        assert SDDConfigurationsNumber().execute(model).get_result() == expected

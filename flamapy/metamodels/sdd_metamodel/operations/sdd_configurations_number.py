@@ -1,4 +1,4 @@
-from typing import cast
+from typing import Any, cast
 
 from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import ConfigurationsNumber
@@ -23,7 +23,45 @@ class SDDConfigurationsNumber(ConfigurationsNumber):
 
     def execute(self, model: VariabilityModel) -> 'SDDConfigurationsNumber':
         sdd_model = cast(SDDModel, model)
-        # global_model_count counts over every declared variable; SddNode.model_count only
-        # counts over the variables the node locally depends on (its own vtree context).
-        self._result = int(sdd_model.manager.global_model_count(sdd_model.root))
+        self._result = global_model_count(sdd_model.manager, sdd_model.root)
         return self
+
+
+def global_model_count(manager: Any, root: Any) -> int:
+    """Exact model count of ``root`` over every variable of ``manager``, as a Python int.
+
+    PySDD's ``global_model_count`` returns the C ``SddModelCount``, an unsigned 64-bit integer
+    that silently wraps around above 2^64. This walks the SDD instead: a decision node
+    normalised for vtree ``v`` has ``sum(count(prime) * count(sub))`` models over ``vars(v)``,
+    where each element is counted over the left or right child of ``v`` and scaled by
+    2^(variables of that child the element does not mention).
+    """
+    counts: dict[int, int] = {}
+
+    def over(node: Any, vtree: Any) -> int:
+        """Models of an already counted ``node`` over the variables of ``vtree``."""
+        if node.is_false():
+            return 0
+        if node.is_true():
+            return 1 << vtree.var_count()
+        return counts[node.id] << (vtree.var_count() - node.vtree().var_count())
+
+    # Iterative post-order walk: real models give SDDs deeper than Python's recursion limit.
+    stack = [(root, False)]
+    while stack:
+        node, expanded = stack.pop()
+        if node.is_true() or node.is_false() or node.id in counts:
+            continue
+        if node.is_literal():
+            counts[node.id] = 1
+        elif expanded:
+            vtree = node.vtree()
+            left, right = vtree.left(), vtree.right()
+            counts[node.id] = sum(over(prime, left) * over(sub, right)
+                                  for prime, sub in node.elements())
+        else:
+            stack.append((node, True))
+            for prime, sub in node.elements():
+                stack.append((prime, False))
+                stack.append((sub, False))
+    return over(root, manager.vtree())
