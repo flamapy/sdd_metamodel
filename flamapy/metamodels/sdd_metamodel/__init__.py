@@ -1,24 +1,31 @@
 from flamapy.core.manifest import OperationCapability, PluginManifest
 from flamapy.core.models.language_level import LanguageLevel, MajorLevel, MinorLevel
 
-# Costs are estimated milliseconds from the 2026-11-06 calibration (betty synthetic models at 1%
-# and 30% constraint density plus JHipster and busybox; worst case of the two densities, never
-# decreasing). Compilation depends on the constraint density far more than on the size: the
-# sparse models compile in 0.3 s up to 2,000 features, the dense 500-feature one takes 7.5 s and
-# the dense 1,000-feature one (like busybox, 1,108 features) does not finish in 5 minutes.
-# Counting is then immediate (66 ms at 500 features), but core/dead features condition the SDD
-# per variable: 41 s for core and more than 3 minutes for dead on the dense 500-feature model.
+# Costs are estimated milliseconds from the 2026-12-20 calibration: 1,597 models (the SoSyM
+# benchmark corpus plus betty synthetic models, 3-18,616 features) on Linux, 300 s cap per step.
+# Each value is the 90th percentile of its size bin, counting a failure as the cap, and never
+# decreases with the size; the failure curves give the share of the bin that did not finish.
+# Compilation is the wall: 37% of the models of 201-500 features do not compile, 65% of those of
+# 501-1,000 and all the ones measured beyond.
 MANIFEST = PluginManifest(
     name='sdd',
-    calibration='2026-11-06',
+    calibration='2026-12-20',
     extension='sdd',
     supported_level=LanguageLevel(MajorLevel.BOOLEAN, {MinorLevel.GROUP_CARDINALITY}),
     max_features=2000,
-    transformation_cost_curve=((50, 3), (100, 5), (200, 10), (500, 7500), (1000, 300000)),
+    transformation_cost_curve=((25, 2), (50, 4), (100, 9), (200, 91), (2000, 300000)),
+    transformation_failure_curve=((200, 0.0), (500, 0.37), (1000, 0.65), (2000, 1.0)),
     operations={
-        'satisfiable': OperationCapability(cost=1),
-        'configurations_number': OperationCapability(cost_curve=((200, 1), (500, 66))),
-        'core_features': OperationCapability(cost_curve=((100, 1), (200, 5), (500, 41000))),
-        'dead_features': OperationCapability(cost_curve=((100, 1), (200, 4), (500, 180000))),
+        'satisfiable': OperationCapability(
+            cost_curve=((100, 1), (200, 2), (500, 7), (1000, 59))),
+        'configurations_number': OperationCapability(
+            cost_curve=((25, 1), (50, 2), (100, 5), (200, 66), (1000, 7700))),
+        # Core and dead features condition the SDD once per variable.
+        'core_features': OperationCapability(
+            cost_curve=((25, 1), (50, 2), (100, 5), (200, 210), (1000, 300000)),
+            failure_curve=((200, 0.0), (1000, 0.1))),
+        'dead_features': OperationCapability(
+            cost_curve=((25, 1), (50, 2), (100, 5), (200, 160), (1000, 300000)),
+            failure_curve=((200, 0.0), (1000, 0.16))),
     },
 )
