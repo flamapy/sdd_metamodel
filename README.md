@@ -42,4 +42,4 @@ count = SDDConfigurationsNumber().execute(sdd_model).get_result()
 
 ## License
 
-GPL-3.0-or-later.
+LGPL-3.0-or-later.
