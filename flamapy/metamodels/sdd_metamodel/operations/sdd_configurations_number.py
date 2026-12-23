@@ -1,7 +1,8 @@
-from typing import Any, cast
+from typing import Any, Optional, cast
 
 from flamapy.core.models import VariabilityModel
 from flamapy.core.operations import ConfigurationsNumber
+from flamapy.metamodels.configuration_metamodel.models.configuration import Configuration
 from flamapy.metamodels.sdd_metamodel.models import SDDModel
 
 
@@ -10,10 +11,16 @@ class SDDConfigurationsNumber(ConfigurationsNumber):
 
     Model counting is a polytime query on the compiled SDD, so this is exact and — for models
     whose SDD stays compact — scales to cases where explicit enumeration does not.
+
+    With a partial configuration, it counts the configurations that include it.
     """
 
     def __init__(self) -> None:
         self._result = 0
+        self._partial_configuration: Optional[Configuration] = None
+
+    def set_partial_configuration(self, partial_configuration: Optional[Configuration]) -> None:
+        self._partial_configuration = partial_configuration
 
     def get_configurations_number(self) -> int:
         return self._result
@@ -23,7 +30,11 @@ class SDDConfigurationsNumber(ConfigurationsNumber):
 
     def execute(self, model: VariabilityModel) -> 'SDDConfigurationsNumber':
         sdd_model = cast(SDDModel, model)
-        self._result = global_model_count(sdd_model.manager, sdd_model.root)
+        root = sdd_model.root
+        if self._partial_configuration is not None:
+            for literal in self._partial_configuration.literals(sdd_model.variables):
+                root = root & sdd_model.manager.literal(literal)
+        self._result = global_model_count(sdd_model.manager, root)
         return self
 
 

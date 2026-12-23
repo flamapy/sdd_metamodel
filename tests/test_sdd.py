@@ -7,6 +7,10 @@ import os
 import tempfile
 from itertools import product
 
+import pytest
+
+from flamapy.core.exceptions import FlamaException
+from flamapy.metamodels.configuration_metamodel.models.configuration import Configuration
 from flamapy.metamodels.fm_metamodel.transformations import UVLReader
 from flamapy.metamodels.fm_metamodel.models import FeatureModel, ClauseSet
 from flamapy.metamodels.sdd_metamodel.transformations import FmToSDD
@@ -190,3 +194,30 @@ def test_count_agrees_with_pysdd_below_two_to_the_64():
         model = FmToSDD(_fm(uvl)).transform()
         expected = int(model.manager.global_model_count(model.root))
         assert SDDConfigurationsNumber().execute(model).get_result() == expected
+
+
+@pytest.mark.parametrize('full', [False, True])
+def test_count_from_a_partial_configuration(full):
+    fm = _fm(_UVL)
+    configs, _ = _valid_configs(fm)
+    model = FmToSDD(fm).transform()
+    names = [feature.name for feature in fm.get_features()]
+    for values in product((None, False, True), repeat=len(names)):
+        elements = {name: value for name, value in zip(names, values) if value is not None}
+        partial = Configuration(elements)
+        partial.set_full(full)
+        selected = {name for name, value in elements.items() if value}
+        expected = sum(
+            selected == config if full else
+            all((name in config) == value for name, value in elements.items())
+            for config in configs)
+        operation = SDDConfigurationsNumber()
+        operation.set_partial_configuration(partial)
+        assert operation.execute(model).get_result() == expected, elements
+
+
+def test_an_unknown_feature_in_the_partial_configuration():
+    operation = SDDConfigurationsNumber()
+    operation.set_partial_configuration(Configuration({'Z': True}))
+    with pytest.raises(FlamaException, match='not in the model: Z'):
+        operation.execute(FmToSDD(_fm(_UVL)).transform())
